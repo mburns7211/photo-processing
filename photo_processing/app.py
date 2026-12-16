@@ -3,12 +3,13 @@ from urllib.parse import unquote_plus
 
 import boto3
 
-from web_version import is_web_key, put_web_version, web_key
+from web_version import is_derived_key, put_thumbnail, put_web_version, thumb_key, web_key
 
 # Initialize S3 client
 s3_client = boto3.client('s3')
 
-# Processed (watermarked) photos go here; web-sized copies go under web/ in the same bucket.
+# Processed (watermarked) photos go here; web-sized copies go under web/ and grid
+# thumbnails under thumb/ in the same bucket.
 DESTINATION_BUCKET = os.environ.get("PROCESSED_BUCKET", "mjburns-processed-photos")
 
 
@@ -86,8 +87,8 @@ def lambda_handler(event, context):
         # Keys in S3 event notifications are URL-encoded (spaces arrive as '+').
         object_key = unquote_plus(record['s3']['object']['key'])
 
-        # The trigger is the raw bucket only, but never process our own web/ copies.
-        if source_bucket == DESTINATION_BUCKET or is_web_key(object_key):
+        # The trigger is the raw bucket only, but never process our own web/ or thumb/ copies.
+        if source_bucket == DESTINATION_BUCKET or is_derived_key(object_key):
             print(f"Skipping {source_bucket}/{object_key}")
             continue
 
@@ -107,7 +108,10 @@ def lambda_handler(event, context):
                               ExtraArgs={"ContentType": "image/jpeg"})
         print(f"Processed image uploaded to {DESTINATION_BUCKET}/{object_key}")
 
-        # Step 5: Upload the web-sized copy of the watermarked image to web/<key>
+        # Step 5: Upload the web-sized copy (web/<key>) and grid thumbnail (thumb/<key>)
         with open(tmp_output_path, "rb") as f:
-            size = put_web_version(s3_client, DESTINATION_BUCKET, object_key, f.read())
+            data = f.read()
+        size = put_web_version(s3_client, DESTINATION_BUCKET, object_key, data)
         print(f"Web version uploaded to {DESTINATION_BUCKET}/{web_key(object_key)} ({size} bytes)")
+        size = put_thumbnail(s3_client, DESTINATION_BUCKET, object_key, data)
+        print(f"Thumbnail uploaded to {DESTINATION_BUCKET}/{thumb_key(object_key)} ({size} bytes)")
