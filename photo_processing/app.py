@@ -1,12 +1,15 @@
 import os
+from urllib.parse import unquote_plus
+
 import boto3
-from io import BytesIO
+
+from web_version import is_web_key, put_web_version, web_key
 
 # Initialize S3 client
 s3_client = boto3.client('s3')
 
-# Load environment variable for processed bucket
-DESTINATION_BUCKET = "mjburns-processed-photos"
+# Processed (watermarked) photos go here; web-sized copies go under web/ in the same bucket.
+DESTINATION_BUCKET = os.environ.get("PROCESSED_BUCKET", "mjburns-processed-photos")
 
 
 import random
@@ -80,8 +83,14 @@ def add_watermark(image_path, text, output_path, font_size=36, opacity=128, wate
 def lambda_handler(event, context):
     for record in event['Records']:
         source_bucket = record['s3']['bucket']['name']
-        object_key = record['s3']['object']['key']
-        
+        # Keys in S3 event notifications are URL-encoded (spaces arrive as '+').
+        object_key = unquote_plus(record['s3']['object']['key'])
+
+        # The trigger is the raw bucket only, but never process our own web/ copies.
+        if source_bucket == DESTINATION_BUCKET or is_web_key(object_key):
+            print(f"Skipping {source_bucket}/{object_key}")
+            continue
+
         # Step 1: Define temporary file paths
         tmp_input_path = "/tmp/input_image.jpg"
         tmp_output_path = "/tmp/output_image.jpg"
@@ -93,7 +102,12 @@ def lambda_handler(event, context):
         text = "Matt Burns Photography"
         add_watermark(tmp_input_path, text, tmp_output_path, font_size=128, opacity=128, watermark_count=20)
 
-        # Step 5: Upload processed image back to S3
-        s3_client.upload_file(tmp_output_path, DESTINATION_BUCKET, object_key)
-
+        # Step 4: Upload processed image to S3
+        s3_client.upload_file(tmp_output_path, DESTINATION_BUCKET, object_key,
+                              ExtraArgs={"ContentType": "image/jpeg"})
         print(f"Processed image uploaded to {DESTINATION_BUCKET}/{object_key}")
+
+        # Step 5: Upload the web-sized copy of the watermarked image to web/<key>
+        with open(tmp_output_path, "rb") as f:
+            size = put_web_version(s3_client, DESTINATION_BUCKET, object_key, f.read())
+        print(f"Web version uploaded to {DESTINATION_BUCKET}/{web_key(object_key)} ({size} bytes)")

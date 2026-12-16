@@ -32,8 +32,10 @@ Resources:
       Handler: app.lambda_handler
       Runtime: python3.13
       CodeUri: photo_processing
-      MemorySize: 512
-      Timeout: 30
+      # Raw scans are up to ~12 MB JPEGs (tens of megapixels); decoding plus the RGBA
+      # watermark overlay and the web-sized copy needs well over 512 MB.
+      MemorySize: 2048
+      Timeout: 120
       Layers:
         - !Ref PillowLayer
       Policies:
