@@ -26,7 +26,7 @@ Deploy with `sam deploy --resolve-s3` (SAM CLI 1.126 can't `sam build` python3.1
 ## Backfilling web versions and thumbnails
 `scripts/backfill_web_versions.py` creates whichever of `web/<key>` and `thumb/<key>` is missing for every processed photo (not under `web/` or `thumb/`). It is idempotent; `--only web|thumb` limits it to one kind, `--force` recreates all, `--dry-run` only lists. Originals are only read.
 
-To take a photo off the site, delete `<key>`, `web/<key>` and `thumb/<key>` from the processed bucket (the raw original stays in `mjburns-raw-photos`) and invalidate `/photos/<key>`, `/photos/web/<key>` and `/photos/thumb/<key>` in CloudFront.
+To take a photo off the site, delete `<key>`, `web/<key>` and `thumb/<key>` from the processed bucket (the raw original stays in `mjburns-raw-photos`) and invalidate `/<key>`, `/web/<key>` and `/thumb/<key>` in CloudFront. (The site's `/photos` prefix is stripped before caching, so `/photos/...` invalidation paths match nothing.)
 ```
 python3 -m venv /tmp/venv && /tmp/venv/bin/pip install boto3 Pillow
 /tmp/venv/bin/python scripts/backfill_web_versions.py [--only web|thumb] [--force] [--dry-run] [--workers 8]
